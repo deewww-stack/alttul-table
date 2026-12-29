@@ -54,7 +54,7 @@ def prepare_voice(ffmpeg, src, speed, work: Path):
 
 
 def find_silences(ffmpeg, wav_path, total):
-    log = ff(ffmpeg, "-i", wav_path, "-af", "silencedetect=noise=-38dB:d=0.12", "-f", "null", "-")
+    log = ff(ffmpeg, "-i", wav_path, "-af", "silencedetect=noise=-34dB:d=0.08", "-f", "null", "-")
     out, start = [], None
     for kind, value in re.findall(r"silence_(start|end): (-?[\d.]+)", log):
         if kind == "start":
