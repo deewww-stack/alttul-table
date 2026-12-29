@@ -1,0 +1,3 @@
+Pillow>=10.1
+# FFmpeg를 따로 설치하지 않은 PC에서도 돌아가도록 실행 파일을 함께 받는다
+imageio-ffmpeg>=0.5

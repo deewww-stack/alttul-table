@@ -1,0 +1,22 @@
+{
+  "mode": "shorts",
+  "title": "",
+  "thumbnail_image": "",
+  "usd_krw": null,
+
+  "shorts_speed": 1.15,
+  "main_speed": 1.0,
+  "fps": 30,
+
+  "zoom": 1.12,
+  "crossfade_seconds": 0.25,
+
+  "bgm_below_voice_db": 20,
+  "sfx_peak_db": -18,
+
+  "font": "assets/fonts/Pretendard-Black.otf",
+  "shorts_caption_size": 92,
+  "shorts_caption_y": 0.70,
+  "main_caption_size": 60,
+  "main_caption_y": 0.88
+}

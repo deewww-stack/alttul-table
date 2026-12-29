@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# 원본 소재와 결과물은 용량이 커서 저장소에 올리지 않는다
+input/*
+!input/images/
+!input/sfx/
+input/images/*
+input/sfx/*
+!input/**/.gitkeep
+output/*
+!output/.gitkeep
