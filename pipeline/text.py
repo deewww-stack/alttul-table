@@ -18,10 +18,11 @@ _DOLLAR = re.compile(
 )
 # "수백만 달러", "삼백 달러"처럼 숫자로 바꿀 수 없어 사람이 봐야 하는 표현
 _DOLLAR_VAGUE = re.compile(r"[수몇일이삼사오육칠팔구십백천만억조]*[십백천만억조][수몇일이삼사오육칠팔구십백천만억조\s]*달러")
-_KRW_NEAR = re.compile(r"^[^.!?。]{0,8}?(?:한화|우리\s?돈|약|\()[^.!?。]{0,25}원")
+_KRW_NEAR = re.compile(r"^[^.!?。]{0,8}?(?:한화|우리\s?돈|약|\()[^.!?。]{0,25}원|^[^\d.!?。]{0,6}\d[\d,.]*\s?[십백천만억조\d,\s]*원")
 
 _MARKER = re.compile(r"^\s*\[\s*(?:이미지|장면|img|image)\s*[:：]\s*(.+?)\s*\]\s*", re.I)
-_TITLE = re.compile(r"^\s*제목\s*[:：]\s*(.+?)\s*$")
+_SCREEN = re.compile(r"^\s*\[\s*화면\s*[:：]\s*(.+?)\s*\]\s*")
+_HEADER = re.compile(r"^\s*(제목|띠|부제)\s*[:：]\s*(.+?)\s*$")
 _EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]")
 _KRW_NOTE = re.compile(r"\(약[^)]*원\)")
 _DEPENDENT = re.compile(r"(?:때|수|것|거|줄|적|뿐|만큼|채|듯|데)(?:[은는이가을를도만에로]|부터|까지|예요|이에요|죠)?[,.?!]*$")
@@ -33,12 +34,15 @@ class Sentence:
     text: str
     paragraph: int
     image: str = ""  # 이 문장부터 바뀌는 이미지 (비어 있으면 그대로)
+    screen: str = ""  # 이 문장부터 바뀌는 화면 위쪽 제목: 흰줄|빨간줄|작은 글씨
 
 
 @dataclass
 class Script:
     sentences: list = field(default_factory=list)
     title: str = ""
+    label: str = ""  # 제목 위 빨간 띠
+    subtitle: str = ""  # 제목 아래 작은 글씨
 
     @property
     def paragraphs(self):
@@ -67,28 +71,32 @@ def check_banned(label: str, text: str) -> None:
 
 def parse_script(raw: str) -> Script:
     script = Script()
-    paragraph, image, started = 0, "", False
+    paragraph, image, screen, started = 0, "", "", False
     for line in raw.splitlines():
         if not line.strip():
             if started:
                 paragraph += 1
                 started = False
             continue
-        m = _TITLE.match(line)
-        if m and not script.sentences and not script.title:
-            script.title = m.group(1)
+        m = _HEADER.match(line)
+        if m and not script.sentences:
+            setattr(script, {"제목": "title", "띠": "label", "부제": "subtitle"}[m.group(1)], m.group(2))
             continue
-        m = _MARKER.match(line)
-        if m:
-            image = m.group(1)
+        while True:
+            if m := _MARKER.match(line):
+                image = m.group(1)
+            elif m := _SCREEN.match(line):
+                screen = m.group(1)
+            else:
+                break
             line = line[m.end():]
         line = " ".join(_EMOJI.sub("", line).split())
         if not re.search(r"\w", line):
             continue
         for text in re.split(r"(?<=[.!?…。])[\"'”’)]*\s+", line):
             if re.search(r"\w", text):
-                script.sentences.append(Sentence(text, paragraph, image))
-                image, started = "", True
+                script.sentences.append(Sentence(text, paragraph, image, screen))
+                image, screen, started = "", "", True
     if not script.sentences:
         raise PipelineError("script.txt에 읽을 대본이 없어요.")
     return script

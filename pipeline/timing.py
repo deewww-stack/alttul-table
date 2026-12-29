@@ -87,7 +87,7 @@ def sentence_spans(weights, clock: SpeechClock):
     return [(path[k][2], path[k + 1][1]) for k in range(len(weights))]
 
 
-def build_captions(script, clock, max_len, usd_krw):
+def build_captions(script, clock, max_len, usd_krw, keep_periods=False):
     """(자막 목록, 문장별 시작·끝, 확인이 필요한 달러 표현)"""
     spans = sentence_spans([weight(s.text) for s in script.sentences], clock)
     captions, todo = [], []
@@ -104,7 +104,7 @@ def build_captions(script, clock, max_len, usd_krw):
             near = [b for a, b in clock.silences if start < a and b < end and abs((a + b) / 2 - t) < 0.35]
             edges.append(max(edges[-1] + 0.05, min(near, key=lambda b: abs(b - t)) if near else t))
         edges.append(max(end, edges[-1] + 0.05))
-        captions += [Caption(a, b, display(c)) for a, b, c in zip(edges, edges[1:], chunks)]
+        captions += [Caption(a, b, c if keep_periods else display(c)) for a, b, c in zip(edges, edges[1:], chunks)]
     for cur, nxt in zip(captions, captions[1:]):
         # 짧은 쉼에서는 자막이 깜빡이지 않게 이어 붙인다
         if nxt.start - cur.end < 0.6 or cur.end > nxt.start:

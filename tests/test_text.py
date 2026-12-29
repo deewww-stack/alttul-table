@@ -27,7 +27,8 @@ def test_krw(src, out):
     assert won(src) == out
 
 
-@pytest.mark.parametrize("src", ["100달러(약 14만 원)를", "100달러, 한화 약 14만 원", "100달러, 우리 돈 14만 원", "달러 환율이 올랐다"])
+@pytest.mark.parametrize("src", ["100달러(약 14만 원)를", "100달러, 한화 약 14만 원", "100달러, 우리 돈 14만 원", "달러 환율이 올랐다",
+                                 "5천 달러, 한 670만 원", "2만 4천 달러, 3,200만 원이"])
 def test_krw_untouched(src):
     assert annotate_dollars(src, 1000) == (src, [])
 
@@ -45,8 +46,9 @@ def test_banned(s):
 
 
 def test_parse():
-    s = parse_script("제목: 라면값\n\n[이미지: 1.png] 첫 문장이다. 3.5배 올랐다!\n둘째\n\n\n[장면: 2]\n마지막 😀\n")
-    assert s.title == "라면값"
+    s = parse_script("띠: 1963년\n제목: 라면값\n부제: 가|나\n\n[이미지: 1.png] [화면: 가|나] 첫 문장이다. 3.5배 올랐다!\n둘째\n\n\n[장면: 2]\n마지막 😀\n")
+    assert (s.title, s.label, s.subtitle) == ("라면값", "1963년", "가|나")
+    assert [x.screen for x in s.sentences] == ["가|나", "", "", ""]
     assert [(x.text, x.paragraph, x.image) for x in s.sentences] == [
         ("첫 문장이다.", 0, "1.png"), ("3.5배 올랐다!", 0, ""), ("둘째", 0, ""), ("마지막", 1, "2")]
 

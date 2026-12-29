@@ -4,6 +4,10 @@
   "thumbnail_image": "",
   "usd_krw": null,
 
+  "style": "news",
+  "note": "자료 재구성 · AI 실사 연출",
+  "darken": 0.25,
+
   "shorts_speed": 1.15,
   "main_speed": 1.0,
   "fps": 30,
@@ -13,6 +17,12 @@
 
   "bgm_below_voice_db": 20,
   "sfx_peak_db": -18,
+
+  "news_font": "assets/fonts/NotoSansKR_700Bold.ttf",
+  "news_shorts_caption_size": 50,
+  "news_shorts_caption_y": 0.857,
+  "news_main_caption_size": 48,
+  "news_main_caption_y": 0.9,
 
   "font": "assets/fonts/Pretendard-Black.otf",
   "shorts_caption_size": 92,

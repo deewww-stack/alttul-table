@@ -40,13 +40,16 @@ def build(mode, cfg, speed, script, files, title, thumb_image, ffmpeg, out_dir, 
     from pipeline import audio, render, timing
 
     print(f"\n[{NAMES[mode]}] {speed:g}배속")
-    font = ROOT / cfg["font"]
+    news = cfg["style"] == "news"
+    prefix = "news_" if news else ""
+    font = ROOT / cfg["news_font" if news else "font"]
     with tempfile.TemporaryDirectory(prefix="yt_") as tmp:
         work = Path(tmp)
         voice = audio.prepare_voice(ffmpeg, files["audio"], speed, work)
         total = audio.duration(voice)
         clock = timing.SpeechClock(audio.find_silences(ffmpeg, voice, total), total)
-        captions, spans, todo = timing.build_captions(script, clock, CAPTION_CHARS[mode], cfg["usd_krw"])
+        captions, spans, todo = timing.build_captions(script, clock, CAPTION_CHARS[mode], cfg["usd_krw"],
+                                                      keep_periods=news)
         scenes, how = timing.plan_scenes(script, spans, files["images"], total)
         print(f"  길이 {total:.1f}초 · 자막 {len(captions)}개 · 장면 {len(scenes)}개 ({how})")
         if todo:
@@ -60,9 +63,22 @@ def build(mode, cfg, speed, script, files, title, thumb_image, ffmpeg, out_dir, 
         lead = float(cfg["crossfade_seconds"]) / 2
         mixed = audio.mix(ffmpeg, voice, files["bgm"], files["sfx"], [max(0, c - lead) for c in cuts], total, cfg, work)
         timing.write_srt(captions, out_dir / f"{mode}.srt")
-        render.make_thumbnail(thumb_image or scenes[0][0], title, THUMB_SIZES[mode], font, out_dir / thumb_name)
-        render.Renderer(scenes, captions, total, SIZES[mode], cfg, font, int(cfg[f"{mode}_caption_size"]),
-                        float(cfg[f"{mode}_caption_y"])).encode(ffmpeg, mixed, out_dir / f"{mode}.mp4", work)
+        headers = []
+        if news:
+            def layout(size):
+                return render.NewsLayout(size, font)
+
+            screens = [(t, x.screen) for x, (t, _) in zip(script.sentences, spans) if x.screen]
+            if not screens or screens[0][0] > spans[0][0]:
+                screens.insert(0, (0.0, "|".join(title.split("|")[:2])))
+            screens[0] = (0.0, screens[0][1])
+            headers = [(t, layout(SIZES[mode]).header(script.label, x, cfg["note"])) for t, x in screens]
+            render.make_news_thumbnail(thumb_image or scenes[0][0], THUMB_SIZES[mode], layout(THUMB_SIZES[mode]).cover(
+                script.label, title, script.subtitle, cfg["note"]), cfg, out_dir / thumb_name)
+        else:
+            render.make_thumbnail(thumb_image or scenes[0][0], title, THUMB_SIZES[mode], font, out_dir / thumb_name)
+        render.Renderer(scenes, captions, total, SIZES[mode], cfg, font, int(cfg[f"{prefix}{mode}_caption_size"]),
+                        float(cfg[f"{prefix}{mode}_caption_y"]), headers, news).encode(ffmpeg, mixed, out_dir / f"{mode}.mp4", work)
     for name in (f"{mode}.mp4", f"{mode}.srt", thumb_name):
         print(f"  → {out_dir / name}")
 
@@ -85,6 +101,7 @@ def main():
         print(f"  ! 제목이 없어서 대본 첫 문장을 써요: {title}")
         print("    대본 맨 위에 '제목: …'을 적으면 그 문구로 바뀌어요.")
     text.check_banned("제목", title)
+    text.check_banned("설정(config.json)의 note", cfg["note"])
     title, todo = text.annotate_dollars(title, cfg["usd_krw"])
     title = title.replace("(약\u00a0", " (약\u00a0")  # 썸네일에서는 괄호 앞에서 줄을 바꿀 수 있게
     if todo:

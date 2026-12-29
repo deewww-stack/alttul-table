@@ -53,8 +53,99 @@ def text_image(lines, font, stroke, colors):
     return im
 
 
+def darken(im, amount):
+    return im.point(lambda v: int(v * (1 - amount))) if amount else im
+
+
+class NewsLayout:
+    """도파민 잡학사전 채널 형식: 빨간 띠, 흰색·빨간색 제목, 작은 회색 글씨.
+
+    숫자는 1080x1920 화면 기준 좌표다. 가로 화면에서는 높이에 맞춰 줄인다.
+    """
+
+    RED, GRAY = (226, 64, 58), (226, 226, 230)
+
+    def __init__(self, size, bold):
+        self.size, self.bold = size, str(bold)
+        self.im = Image.new("RGBA", size, (0, 0, 0, 0))
+        self.tall = size[1] > size[0]
+
+    def _line(self, text, y, px, color, stroke, limit=0.96, x=None):
+        w = self.size[0]
+        f = ImageFont.truetype(self.bold, max(10, int(px)))
+        while f.size > 10 and f.getlength(text) + 2 * stroke * f.size > w * limit:
+            f = ImageFont.truetype(self.bold, f.size - 1)
+        width = max(1, round(f.size * stroke))
+        d = ImageDraw.Draw(self.im)
+        pos, anchor = ((w / 2, y), "mm") if x is None else ((x, y), "rm")
+        if stroke:
+            glow = Image.new("RGBA", self.size, (0, 0, 0, 0))
+            ImageDraw.Draw(glow).text(pos, text, font=f, anchor=anchor, fill=(0, 0, 0, 170),
+                                      stroke_width=width * 2, stroke_fill=(0, 0, 0, 170))
+            self.im.alpha_composite(glow.filter(ImageFilter.GaussianBlur(width)))
+            d.text(pos, text, font=f, anchor=anchor, fill=BLACK, stroke_width=width, stroke_fill=BLACK)
+        # 채널 글씨처럼 획을 살짝 더 두껍게
+        d.text(pos, text, font=f, anchor=anchor, fill=color, stroke_width=round(f.size * 0.022) if stroke else 0,
+               stroke_fill=color)
+        return f
+
+    def _band(self, text, y, px, tall, pad, u):
+        f = ImageFont.truetype(self.bold, max(10, int(px)))
+        while f.size > 10 and f.getlength(text) + 2 * pad > self.size[0] * 0.98:
+            f = ImageFont.truetype(self.bold, f.size - 1)
+        half = f.getlength(text) / 2 + pad
+        ImageDraw.Draw(self.im).rectangle((self.size[0] / 2 - half, y - tall / 2, self.size[0] / 2 + half, y + tall / 2),
+                                          fill=self.RED, outline=(240, 200, 196), width=max(1, round(1.5 * u)))
+        self._line(text, y, f.size, WHITE, 0.07, 1.0)
+
+    def header(self, label, screen, note):
+        """영상이 나오는 동안 위쪽에 떠 있는 제목."""
+        u = self.size[1] / 1920
+        if label:
+            self._band(label, 334 * u, 46 * u, 88 * u, 56 * u, u)
+        parts = [x.strip() for x in screen.split("|")]
+        for text, (y, px, color) in zip(parts, ((480, 108, WHITE), (622, 112, self.RED), (726, 50, self.GRAY))):
+            if text:
+                self._line(text, y * u, px * u, color, 0.085, 0.88)
+        if note:
+            self._line(note, 1467 * u, 30 * u, self.GRAY, 0.09, x=self.size[0] * 0.948)
+        return self.im
+
+    def cover(self, label, title, subtitle, note):
+        """채널 목록에 보이는 썸네일."""
+        h = self.size[1]
+        u, top = (h / 1920, 0) if self.tall else (h / 1290, 140)
+        if label:
+            self._band(label, (282 - top) * u, 62 * u, 106 * u, 70 * u, u)
+        lines = [x.strip() for x in title.split("|") if x.strip()]
+        if len(lines) == 1:
+            f = ImageFont.truetype(self.bold, int(150 * u))
+            lines = wrap_lines(lines[0], f, self.size[0] * 0.94, 3, 10) or lines
+        pitch = min(217, 660 / len(lines))
+        for i, line in enumerate(lines):
+            color = WHITE if i == 0 and len(lines) > 1 else self.RED
+            self._line(line, (455 + i * pitch - top) * u, min(148 if i == 0 else 154, pitch * 0.75) * u, color, 0.05, 0.97)
+        for i, line in enumerate(x.strip() for x in subtitle.split("|")[:2] if x.strip()):
+            self._line(line, (1175 + i * 103 - top) * u, 66 * u, WHITE, 0.07, 0.95)
+        if note:
+            self._line(note, (h * 0.864 if self.tall else h * 0.965), 36 * u * (1 if self.tall else 0.7),
+                       (150, 150, 155), 0, x=self.size[0] * 0.995)
+        return self.im
+
+
+def shade_edges(im):
+    """제목과 자막이 놓이는 위아래를 더 어둡게."""
+    w, h = im.size
+    ramp = Image.new("L", (1, h))
+    for y in range(h):
+        p = y / h
+        ramp.putpixel((0, y), int(255 * max(0.0, 0.62 * (1 - p / 0.5), 0.7 * (p - 0.62) / 0.38)))
+    im.paste(BLACK, (0, 0), ramp.resize((w, h)))
+    return im
+
+
 class Renderer:
-    def __init__(self, scenes, captions, total, size, cfg, font_path, caption_size, caption_y):
+    def __init__(self, scenes, captions, total, size, cfg, font_path, caption_size, caption_y, headers=(), news=False):
         self.scenes, self.captions, self.size, self.total = scenes, captions, size, total
         self.fps = int(cfg["fps"])
         self.zoom = max(1.0, float(cfg["zoom"]))
@@ -64,18 +155,24 @@ class Renderer:
         self.starts = [s for _, s, _ in scenes]
         self.cap_starts = [c.start for c in captions]
         self.canvas = tuple(int(v * self.zoom * 1.05) for v in size)
-        self.base = lru_cache(maxsize=4)(lambda p: fit_image(p, self.canvas))
+        self.base = lru_cache(maxsize=4)(lambda p: darken(fit_image(p, self.canvas), float(cfg["darken"]) if news else 0))
+        self.headers = list(headers)  # [(시작 시각, 투명 배경 이미지)]
+        self.header_starts = [t for t, _ in self.headers]
+        self.news = news
+        if news:
+            self.edges = shade_edges(Image.new("RGB", size, "white")).convert("L")
         self.caption = lru_cache(maxsize=8)(self._caption)
 
     def _caption(self, i):
         text, fs = self.captions[i].text, self.caption_size
         while True:
             font, stroke = ImageFont.truetype(self.font_path, fs), max(4, fs // 11)
-            lines = wrap_lines(text, font, self.size[0] * 0.88, 2, stroke)
+            lines = wrap_lines(text, font, self.size[0] * 0.88, 1 if self.news else 2, stroke)
             if lines or fs <= 24:
                 break
             fs -= 4
-        im = text_image(lines or [text], font, stroke, [WHITE] * len(lines or [text]))
+        im = text_image(lines or [text], font, stroke,
+                        [NewsLayout.GRAY if self.news else WHITE] * len(lines or [text]))
         x = (self.size[0] - im.width) // 2
         y = min(int(self.size[1] * self.caption_y - im.height / 2), self.size[1] - im.height - 20)
         return im, (x, y)
@@ -105,6 +202,11 @@ class Renderer:
                 im = Image.blend(im, self.scene_frame(i + 1, t), (t - end + self.half) / (2 * self.half))
             elif i > 0 and t < start + self.half:
                 im = Image.blend(self.scene_frame(i - 1, t), im, (t - start + self.half) / (2 * self.half))
+        if self.news:
+            im = Image.composite(im, Image.new("RGB", self.size), self.edges)
+            h = bisect.bisect_right(self.header_starts, t) - 1
+            if h >= 0:
+                im.paste(self.headers[h][1], (0, 0), self.headers[h][1])
         c = bisect.bisect_right(self.cap_starts, t) - 1
         if c >= 0 and t < self.captions[c].end:
             cap, pos = self.caption(c)
@@ -160,6 +262,19 @@ class Renderer:
                 tmp.unlink()
 
 
+def _save_thumbnail(im, out):
+    im.save(out, optimize=True)
+    if out.stat().st_size > 2_000_000:
+        im.save(out.with_suffix(".jpg"), quality=92)
+        print(f"  {out.name}가 2MB를 넘어요. 업로드가 막히면 같이 만든 {out.with_suffix('.jpg').name}를 쓰세요.")
+
+
+def make_news_thumbnail(image, size, cover, cfg, out):
+    im = darken(shade_edges(fit_image(image, size)), min(0.9, float(cfg["darken"]) + 0.3))
+    im.paste(cover, (0, 0), cover)
+    _save_thumbnail(im, out)
+
+
 def make_thumbnail(image, title, size, font_path, out):
     im = fit_image(image, size)
     w, h = size
@@ -188,7 +303,4 @@ def make_thumbnail(image, title, size, font_path, out):
     txt = text_image(lines, font, stroke, colors)
     y = h - txt.height - int(h * 0.04) if w > h else int(h * 0.62 - txt.height / 2)
     im.paste(txt, ((w - txt.width) // 2, y), txt)
-    im.save(out, optimize=True)
-    if out.stat().st_size > 2_000_000:
-        im.save(out.with_suffix(".jpg"), quality=92)
-        print(f"  {out.name}가 2MB를 넘어요. 업로드가 막히면 같이 만든 {out.with_suffix('.jpg').name}를 쓰세요.")
+    _save_thumbnail(im, out)
